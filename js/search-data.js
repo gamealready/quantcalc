@@ -422,6 +422,21 @@ window.quantcalcSearchIndex = [
     ]
   },
   {
+    "url": "yield-curve-bootstrapping-calculator.html",
+    "title": "Yield Curve Bootstrapping & Bond Pricing Calculator",
+    "section": "Pricing",
+    "summary": "Bootstrap a yield curve from deposits and par bonds, compare linear, log-linear and cubic spline interpolation, and price bonds",
+    "keywords": [
+      "yield curve",
+      "bootstrapping",
+      "zero curve",
+      "forward rate",
+      "cubic spline",
+      "log-linear interpolation",
+      "bond pricing"
+    ]
+  },
+  {
     "url": "svi-volatility-calculator.html",
     "title": "SVI Volatility Smile Calculator",
     "section": "Pricing",

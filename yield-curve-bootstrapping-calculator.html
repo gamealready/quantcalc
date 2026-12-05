@@ -1,0 +1,501 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  window.MathJax = {
+    tex: {
+      inlineMath: [['$', '$'], ['\\(', '\\)']]
+    }
+  };
+</script>
+<script id="MathJax-script" async="async" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<script async="async" src="https://www.googletagmanager.com/gtag/js?id=G-N0YL0FX070"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){window.dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-N0YL0FX070');
+</script>
+<title>Yield Curve Bootstrapping &amp; Bond Pricing Calculator | Linear, Log-Linear, Cubic Spline - QuantCalc</title>
+<meta name="description" content="Bootstrap a yield curve from deposits and par bonds, compare linear, log-linear and cubic spline interpolation with interactive plots, and price bonds off each curve." />
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<link rel="canonical" href="https://www.quantcalc.net/yield-curve-bootstrapping-calculator.html" />
+<link href="style.css" rel="stylesheet" type="text/css" />
+<script type="text/javascript" src="js/caplet.js"></script>
+<script type="text/javascript" src="js/calculator-schema.js"></script>
+<style>
+  .yc-plot { width: 100%; max-width: 640px; height: 340px; border: 1px solid #d9d9d9; background: #fff; display: block; }
+  .yc-warn { color: #cc0000; font-weight: bold; }
+  .yc-table th, .yc-table td { padding: 3px 8px; text-align: right; }
+  .yc-table th:first-child, .yc-table td:first-child { text-align: left; }
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is yield curve bootstrapping?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Bootstrapping solves for discount factors one maturity at a time so that each market instrument, such as a deposit or a par bond, reprices exactly to its quoted rate. Shorter maturities are fixed first and the next instrument determines the next discount factor."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is the difference between linear, log-linear and cubic spline interpolation?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Linear interpolation joins zero rates with straight lines. Log-linear interpolation is linear in the log of the discount factor, which gives piecewise-constant forward rates. A natural cubic spline on zero rates gives a smooth curve with continuous first and second derivatives, but it can overshoot and is non-local."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why do the three curves price the same bond differently?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "All curves match the quoted pillar instruments, but they differ between pillars. A bond with cash flows between pillars therefore picks up different discount factors under each method."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="main">
+  <div class="header">
+    <div class="header_resize">
+      <div class="logo"><div class="site_title"><a href="index.html">Quant<span>Calc</span> <small>Quantitative Finance Calculators for Pricing, Calibration &amp; Risk</small></a></div></div>
+      <div class="menu_nav">
+        <ul>
+          <li><a href="index.html">Home</a></li>
+          <li class="active"><a href="pricing.html">Pricing</a></li>
+          <li><a href="calibration.html">Calibration</a></li>
+          <li><a href="paper.html">Paper</a></li>
+          <li><a href="risk.html">Risk Management</a></li>
+          <li><a href="about.html">About us</a></li>
+          <li><a href="contact.html">Contact us</a></li>
+        </ul>
+      </div>
+      <div class="clr"></div>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="content_resize">
+      <div class="mainbar">
+        <div class="article">
+          <h1>Yield Curve Bootstrapping &amp; Bond Pricing Calculator</h1>
+          <p>Build a zero-coupon yield curve from market quotes (deposits and annual-coupon par bonds), then compare three interpolation schemes &mdash; linear, log-linear and natural cubic spline &mdash; and price any fixed-coupon bond directly off each curve. All calculations run in your browser.</p>
+
+          <form name="ycForm" id="yc-form" onsubmit="return false;">
+            <h2>Market instruments</h2>
+            <table border="0" class="yc-table" id="yc-inputs">
+              <thead><tr><th>#</th><th>Type</th><th>Maturity (years)</th><th>Quote (%)</th></tr></thead>
+              <tbody id="yc-rows"></tbody>
+            </table>
+            <p><small>Deposits (maturity &le; 1y) quote a simple rate: $DF=1/(1+rT)$. Par bonds pay annual coupons equal to the quote and are priced at 100, so maturities must be whole years. Maturities must be strictly increasing.</small></p>
+
+            <h2>Bond to price</h2>
+            <table border="0">
+              <tr><td>Face value</td><td><input id="b-face" type="number" step="any" value="100" /></td><td></td></tr>
+              <tr><td>Annual coupon rate (%)</td><td><input id="b-coupon" type="number" step="any" value="5" /></td><td>of face value</td></tr>
+              <tr><td>Maturity (years)</td><td><input id="b-mat" type="number" step="any" value="6" /></td><td>multiple of 1/frequency</td></tr>
+              <tr><td>Coupons per year</td><td><select id="b-freq"><option value="1">1 (annual)</option><option value="2" selected="selected">2 (semi-annual)</option><option value="4">4 (quarterly)</option></select></td><td></td></tr>
+            </table>
+            <p id="yc-error" role="alert" aria-live="assertive" class="yc-warn"></p>
+            <p>
+              <input type="button" id="yc-reset" value="Reset" />
+              <input type="button" id="yc-calc" value="Build curve &amp; price bond" />
+            </p>
+          </form>
+
+          <h2>Bond price by curve</h2>
+          <div style="overflow-x:auto;">
+            <table border="1" class="yc-table">
+              <thead><tr><th>Method</th><th>Price</th><th>Diff. vs linear</th><th>Yield to maturity (%)</th></tr></thead>
+              <tbody id="yc-bond"></tbody>
+            </table>
+          </div>
+
+          <h2>Zero-rate curves</h2>
+          <canvas id="plot-zero" class="yc-plot" width="640" height="340" aria-label="Zero rate curves for linear, log-linear and cubic spline interpolation"></canvas>
+          <h2>Instantaneous forward-rate curves</h2>
+          <canvas id="plot-fwd" class="yc-plot" width="640" height="340" aria-label="Instantaneous forward rate curves for the three interpolation methods"></canvas>
+          <p><small>Dots mark the bootstrapped pillars. Forward rates expose the differences between methods: log-linear gives piecewise-constant forwards, linear-zero gives kinked forwards, and the spline gives smooth forwards that can oscillate between pillars.</small></p>
+
+          <h2>Bootstrapped pillars</h2>
+          <div style="overflow-x:auto;">
+            <table border="1" class="yc-table">
+              <thead><tr><th>Maturity</th><th>Type</th><th>Quote (%)</th><th>Zero, linear (%)</th><th>Zero, log-lin. (%)</th><th>Zero, spline (%)</th><th>DF, linear</th><th>DF, log-lin.</th><th>DF, spline</th></tr></thead>
+              <tbody id="yc-pillars"></tbody>
+            </table>
+          </div>
+
+          <h2>Repricing error of the input instruments (basis points)</h2>
+          <div style="overflow-x:auto;">
+            <table border="1" class="yc-table">
+              <thead><tr><th>Maturity</th><th>Linear</th><th>Log-linear</th><th>Cubic spline</th></tr></thead>
+              <tbody id="yc-errors"></tbody>
+            </table>
+          </div>
+          <p><small>Linear and log-linear curves are local, so each pillar is solved exactly. The spline is refit globally once all pillars are known, so earlier instruments can reprice with a small error.</small></p>
+
+          <h2>How the curve is constructed</h2>
+          <h3>1. Discount factors and rates</h3>
+          <p>The discount factor $DF(t)$ is today's value of 1 paid at time $t$. The continuously compounded zero rate and the instantaneous forward rate are</p>
+          <p>\[
+            z(t) = -\frac{\ln DF(t)}{t}, \qquad
+            f(t) = -\frac{d}{dt}\ln DF(t) = z(t) + t\,z'(t), \qquad
+            DF(t)=\exp\!\Big(-\!\int_0^t f(u)\,du\Big).
+          \]</p>
+
+          <h3>2. Bootstrapping from instruments</h3>
+          <p>Sort the instruments by maturity and solve for one new node at a time, reusing the nodes already found.</p>
+          <p><b>Deposit</b> with simple rate $r$ and maturity $T\le 1$:</p>
+          <p>\[ DF(T)=\frac{1}{1+rT}. \]</p>
+          <p><b>Par bond</b> with annual coupon $c$ and maturity $N$ years is worth 100 today, so</p>
+          <p>\[ c\sum_{k=1}^{N} DF(k) + DF(N) = 1. \]</p>
+          <p>When all earlier coupon dates are pillars, this solves in closed form: $DF(N)=\dfrac{1-c\sum_{k=1}^{N-1}DF(k)}{1+c}$. If some coupon dates fall between pillars (for example year 4 when pillars are 3 and 5), their $DF(k)$ come from the interpolation scheme, which itself depends on the unknown $z(N)$. The calculator then solves $g(z_N)=c\sum_{k=1}^{N}DF(k;z_N)+DF(N;z_N)-1=0$ by bisection. This is why the interpolation choice changes the bootstrapped nodes themselves, not just the values between them.</p>
+
+          <h3>3. Interpolation methods</h3>
+          <p>Given nodes $(t_i, z_i)$ and $t\in[t_i,t_{i+1}]$ with $h_i=t_{i+1}-t_i$ and $w=(t-t_i)/h_i$:</p>
+          <p><b>Linear (on zero rates)</b></p>
+          <p>\[ z(t)=(1-w)\,z_i + w\,z_{i+1}. \]</p>
+          <p>Simple and local, but the forward rate $f=z+tz'$ jumps at every pillar and can be unstable.</p>
+          <p><b>Log-linear (on discount factors)</b></p>
+          <p>\[ \ln DF(t)=(1-w)\ln DF(t_i)+w\ln DF(t_{i+1}) \;\Rightarrow\; f(t)=\frac{\ln DF(t_i)-\ln DF(t_{i+1})}{h_i}. \]</p>
+          <p>Equivalent to a constant forward rate between pillars. It always gives positive forwards for decreasing discount factors and is the market-standard simple choice, but forwards are discontinuous.</p>
+          <p><b>Natural cubic spline (on zero rates)</b></p>
+          <p>\[ z(t)=a_i+b_i(t-t_i)+c_i(t-t_i)^2+d_i(t-t_i)^3 . \]</p>
+          <p>The coefficients are chosen so that $z$, $z'$ and $z''$ are continuous at interior nodes, with $z''=0$ at both ends. With $m_i=z''(t_i)$, this gives a tridiagonal system</p>
+          <p>\[ h_{i-1}m_{i-1}+2(h_{i-1}+h_i)m_i+h_i m_{i+1}=6\Big(\frac{z_{i+1}-z_i}{h_i}-\frac{z_i-z_{i-1}}{h_{i-1}}\Big), \]</p>
+          <p>solved by the Thomas algorithm. The result is a smooth curve and smooth forwards, but it is non-local (changing one quote moves the whole curve) and can overshoot or produce negative forwards between pillars.</p>
+          <p>Before the first pillar the zero rate is held flat (all methods). After the last pillar the zero rate is held flat for linear and spline, and the last forward rate is extended for log-linear.</p>
+
+          <h3>4. Pricing a bond</h3>
+          <p>With coupon rate $c$, frequency $m$, face $F$ and $n=Tm$ payments at $t_k=k/m$:</p>
+          <p>\[ P=\sum_{k=1}^{n}\frac{cF}{m}\,DF(t_k)+F\,DF(T). \]</p>
+          <p>The bond is priced directly from the curve, independently of any market yield. The reported yield to maturity $y$ (compounded $m$ times a year) is the single rate satisfying $P=\sum_k \frac{cF/m}{(1+y/m)^k}+\frac{F}{(1+y/m)^n}$, found by bisection, so you can compare the curve-based price with the yield-based view.</p>
+
+          <h2>Yield Curve FAQ</h2>
+          <h3>Which interpolation should I use?</h3>
+          <p>Log-linear on discount factors is robust and keeps forwards positive; cubic splines give smooth forwards for derivatives pricing but need monitoring for oscillations; linear on zero rates is the simplest to explain. Compare the forward plot to judge them.</p>
+          <h3>Why do bond prices differ across methods?</h3>
+          <p>Every curve fits the pillars, but they disagree between pillars. A bond whose cash flows fall between quoted maturities is sensitive to that choice. Differences are typically a few cents per 100 and grow with curve curvature.</p>
+          <h3>What are the limitations?</h3>
+          <p>This is a single-curve, annual-coupon, bootstrap with simplified day counts (year fractions as entered, no calendars). It illustrates the mechanics; it is not a replacement for a multi-curve production framework.</p>
+          <p>Tagged: <a href="InterestRate.html">Interest Rate Derivatives</a>, <a href="pricing.html">Option Pricing</a>, Yield Curve, Bootstrapping</p>
+
+          <div class="article related-calculators">
+            <h2>Related Calculators</h2>
+            <p><a href="BDTBond.html">Bond pricing in the Black-Derman-Toy model</a></p>
+            <p><a href="HullWhiteZCB.html">Hull-White zero-coupon bond pricing</a></p>
+            <p><a href="BK_ZCB.html">Black-Karasinski zero-coupon bond pricing</a></p>
+            <p><a href="InterestRate.html">Interest rate derivatives calculators</a></p>
+          </div>
+        </div>
+      </div>
+      <div class="sidebar">
+        <div class="searchform"></div>
+        <div class="gadget">
+          <h2 class="star"><span>Methods</span></h2><div class="clr"></div>
+          <ul class="sb_menu">
+            <li><a href="AnalyticSolution.html">Analytic Solutions</a></li>
+            <li><a href="MonteCarlo.html">Monte Carlo Methods</a></li>
+            <li><a href="NPDE.html">Numerical PDE Methods</a></li>
+            <li><a href="Tree.html">Tree Methods</a></li>
+            <li><a href="FFT.html">FFT Based Pricing Methods</a></li>
+          </ul>
+        </div>
+        <div class="gadget">
+          <h2 class="star"><span>Derivatives Markets</span></h2><div class="clr"></div>
+          <ul class="ex_menu">
+            <li><a href="Stock.html" title="stock Options">Stock Options</a><br />Including Exotic Options</li>
+            <li><a href="InterestRate.html">Interest Rate Derivatives</a><br />Short Rate Model</li>
+            <li><a href="Credit.html" title="Credit Derivatives">Credit Derivatives</a><br />Structural Models and Reduced Models</li>
+          </ul>
+        </div>
+      </div>
+      <div class="clr"></div>
+    </div>
+  </div>
+</div>
+<div style="text-align:center">Copyright 2012-2026</div>
+<script type="text/javascript">
+(function () {
+  var METHODS = [
+    { key: "linear", name: "Linear (zero rates)", color: "#1f77b4" },
+    { key: "loglinear", name: "Log-linear (DF)", color: "#d62728" },
+    { key: "spline", name: "Cubic spline (zero rates)", color: "#2ca02c" }
+  ];
+  var DEFAULTS = [
+    ["D", 0.25, 4.30], ["D", 0.5, 4.25], ["P", 1, 4.20], ["P", 2, 4.05],
+    ["P", 3, 4.00], ["P", 5, 3.95], ["P", 7, 4.02], ["P", 10, 4.10]
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function buildRows() {
+    var html = "";
+    for (var i = 0; i < DEFAULTS.length; i++) {
+      html += '<tr><td>' + (i + 1) + '</td><td><select id="i-type-' + i + '">' +
+        '<option value="D">Deposit</option><option value="P">Par bond</option></select></td>' +
+        '<td><input id="i-mat-' + i + '" type="number" step="any" /></td>' +
+        '<td><input id="i-rate-' + i + '" type="number" step="any" /></td></tr>';
+    }
+    $("yc-rows").innerHTML = html;
+  }
+
+  function resetInputs() {
+    for (var i = 0; i < DEFAULTS.length; i++) {
+      $("i-type-" + i).value = DEFAULTS[i][0];
+      $("i-mat-" + i).value = DEFAULTS[i][1];
+      $("i-rate-" + i).value = DEFAULTS[i][2];
+    }
+    $("b-face").value = "100"; $("b-coupon").value = "5"; $("b-mat").value = "6"; $("b-freq").value = "2";
+    $("yc-error").textContent = "";
+    run();
+  }
+
+  // Natural cubic spline second derivatives (Thomas algorithm).
+  function splineM(t, y) {
+    var n = t.length, m = new Array(n), i;
+    for (i = 0; i < n; i++) m[i] = 0;
+    if (n < 3) return m;
+    var a = [], b = [], c = [], d = [];
+    for (i = 1; i < n - 1; i++) {
+      var h0 = t[i] - t[i - 1], h1 = t[i + 1] - t[i];
+      a[i] = h0; b[i] = 2 * (h0 + h1); c[i] = h1;
+      d[i] = 6 * ((y[i + 1] - y[i]) / h1 - (y[i] - y[i - 1]) / h0);
+    }
+    for (i = 2; i < n - 1; i++) {
+      var w = a[i] / b[i - 1];
+      b[i] -= w * c[i - 1]; d[i] -= w * d[i - 1];
+    }
+    m[n - 2] = d[n - 2] / b[n - 2];
+    for (i = n - 3; i >= 1; i--) m[i] = (d[i] - c[i] * m[i + 1]) / b[i];
+    return m;
+  }
+
+  function segment(ts, t) {
+    var i = 0;
+    while (i < ts.length - 2 && t > ts[i + 1]) i++;
+    return i;
+  }
+
+  // Returns zero(t) for the given method and nodes (ts ascending, zs zero rates).
+  function makeZero(method, ts, zs) {
+    var n = ts.length;
+    if (n === 1) return function () { return zs[0]; };
+    if (method === "linear") {
+      return function (t) {
+        if (t <= ts[0]) return zs[0];
+        if (t >= ts[n - 1]) return zs[n - 1];
+        var i = segment(ts, t), w = (t - ts[i]) / (ts[i + 1] - ts[i]);
+        return (1 - w) * zs[i] + w * zs[i + 1];
+      };
+    }
+    if (method === "loglinear") {
+      var L = zs.map(function (z, i) { return -z * ts[i]; });
+      return function (t) {
+        if (t <= ts[0]) return zs[0];
+        var i = segment(ts, t), w = (t - ts[i]) / (ts[i + 1] - ts[i]);
+        return -((1 - w) * L[i] + w * L[i + 1]) / t;
+      };
+    }
+    var M = splineM(ts, zs);
+    return function (t) {
+      if (t <= ts[0]) return zs[0];
+      if (t >= ts[n - 1]) return zs[n - 1];
+      var i = segment(ts, t), h = ts[i + 1] - ts[i];
+      var A = (ts[i + 1] - t) / h, B = (t - ts[i]) / h;
+      return A * zs[i] + B * zs[i + 1] + ((A * A * A - A) * M[i] + (B * B * B - B) * M[i + 1]) * h * h / 6;
+    };
+  }
+
+  function discount(zero, t) { return t <= 0 ? 1 : Math.exp(-zero(t) * t); }
+
+  function bootstrap(method, inst) {
+    var ts = [], zs = [], i, k;
+    for (i = 0; i < inst.length; i++) {
+      var x = inst[i], T = x.mat, r = x.rate;
+      if (x.type === "D") {
+        ts.push(T); zs.push(-Math.log(1 / (1 + r * T)) / T);
+        continue;
+      }
+      var g = function (z) {
+        var zero = makeZero(method, ts.concat([T]), zs.concat([z])), s = 0;
+        for (var j = 1; j <= T; j++) s += discount(zero, j);
+        return r * s + discount(zero, T) - 1;
+      };
+      var lo = -0.5, hi = 1.5;
+      if (g(lo) * g(hi) > 0) throw new Error("Could not solve the " + T + "y par bond; check the quotes.");
+      for (k = 0; k < 200; k++) {
+        var mid = 0.5 * (lo + hi);
+        if (g(lo) * g(mid) <= 0) hi = mid; else lo = mid;
+      }
+      ts.push(T); zs.push(0.5 * (lo + hi));
+    }
+    return { ts: ts, zs: zs, zero: makeZero(method, ts, zs) };
+  }
+
+  function readInstruments() {
+    var inst = [], prev = 0;
+    for (var i = 0; i < DEFAULTS.length; i++) {
+      var type = $("i-type-" + i).value, mat = parseFloat($("i-mat-" + i).value), rate = parseFloat($("i-rate-" + i).value) / 100;
+      if (!isFinite(mat) || !isFinite(rate)) throw new Error("Instrument " + (i + 1) + " needs a numeric maturity and quote.");
+      if (mat <= prev) throw new Error("Maturities must be positive and strictly increasing (instrument " + (i + 1) + ").");
+      if (type === "D" && mat > 1) throw new Error("Deposit " + (i + 1) + " must have maturity of at most 1 year.");
+      if (type === "D" && 1 + rate * mat <= 0) throw new Error("Deposit " + (i + 1) + " implies a non-positive discount factor.");
+      if (type === "P" && Math.abs(mat - Math.round(mat)) > 1e-9) throw new Error("Par bond " + (i + 1) + " needs a whole-year maturity.");
+      prev = mat;
+      inst.push({ type: type, mat: mat, rate: rate });
+    }
+    return inst;
+  }
+
+  function priceBond(zero, face, c, m, n) {
+    var p = 0;
+    for (var k = 1; k <= n; k++) p += face * c / m * discount(zero, k / m);
+    return p + face * discount(zero, n / m);
+  }
+
+  function ytm(price, face, c, m, n) {
+    var f = function (y) {
+      var p = 0;
+      for (var k = 1; k <= n; k++) p += face * c / m / Math.pow(1 + y / m, k);
+      return p + face / Math.pow(1 + y / m, n) - price;
+    };
+    var lo = -0.9 * m, hi = 5;
+    if (f(lo) * f(hi) > 0) return NaN;
+    for (var i = 0; i < 200; i++) {
+      var mid = 0.5 * (lo + hi);
+      if (f(lo) * f(mid) <= 0) hi = mid; else lo = mid;
+    }
+    return 0.5 * (lo + hi);
+  }
+
+  function drawPlot(id, series, markers, yLabel) {
+    var cv = $(id), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+    var L = 60, R = 15, Tp = 15, B = 45, i, s;
+    ctx.clearRect(0, 0, W, H);
+    var xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    series.forEach(function (se) { se.pts.forEach(function (p) {
+      xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x);
+      ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y);
+    }); });
+    var pad = (ymax - ymin) * 0.1 || 0.1; ymin -= pad; ymax += pad;
+    var X = function (x) { return L + (x - xmin) / (xmax - xmin) * (W - L - R); };
+    var Y = function (y) { return H - B - (y - ymin) / (ymax - ymin) * (H - Tp - B); };
+    ctx.font = "11px sans-serif"; ctx.strokeStyle = "#e5e5e5"; ctx.fillStyle = "#444";
+    for (i = 0; i <= 5; i++) {
+      var yv = ymin + (ymax - ymin) * i / 5;
+      ctx.beginPath(); ctx.moveTo(L, Y(yv)); ctx.lineTo(W - R, Y(yv)); ctx.stroke();
+      ctx.textAlign = "right"; ctx.fillText(yv.toFixed(2), L - 6, Y(yv) + 4);
+      var xv = xmin + (xmax - xmin) * i / 5;
+      ctx.textAlign = "center"; ctx.fillText(xv.toFixed(1), X(xv), H - B + 15);
+    }
+    ctx.strokeStyle = "#888"; ctx.strokeRect(L, Tp, W - L - R, H - Tp - B);
+    ctx.fillStyle = "#222"; ctx.textAlign = "center";
+    ctx.fillText("Maturity (years)", (L + W - R) / 2, H - 22);
+    ctx.save(); ctx.translate(14, (Tp + H - B) / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(yLabel, 0, 0); ctx.restore();
+    for (s = 0; s < series.length; s++) {
+      ctx.strokeStyle = series[s].color; ctx.lineWidth = 2; ctx.beginPath();
+      series[s].pts.forEach(function (p, j) { if (j) ctx.lineTo(X(p.x), Y(p.y)); else ctx.moveTo(X(p.x), Y(p.y)); });
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    if (markers) markers.forEach(function (p) {
+      ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), 3.5, 0, 2 * Math.PI); ctx.fill();
+    });
+    var lx = L + 10;
+    series.forEach(function (se, j) {
+      ctx.fillStyle = se.color; ctx.fillRect(lx, Tp + 8 + j * 16, 14, 4);
+      ctx.fillStyle = "#222"; ctx.textAlign = "left"; ctx.fillText(se.name, lx + 20, Tp + 13 + j * 16);
+    });
+  }
+
+  function fmt(x, d) { return isFinite(x) ? x.toFixed(d) : "n/a"; }
+
+  function run() {
+    var err = $("yc-error");
+    err.textContent = "";
+    try {
+      var inst = readInstruments();
+      var face = parseFloat($("b-face").value), c = parseFloat($("b-coupon").value) / 100;
+      var mat = parseFloat($("b-mat").value), m = parseInt($("b-freq").value, 10);
+      if (!(face > 0) || !isFinite(c) || !(mat > 0)) throw new Error("Bond face value, coupon and maturity must be valid (face and maturity positive).");
+      var n = Math.round(mat * m);
+      if (n < 1 || Math.abs(mat * m - n) > 1e-9) throw new Error("Bond maturity must be a multiple of 1/frequency years.");
+      var tmax = inst[inst.length - 1].mat;
+      if (mat > tmax) throw new Error("Bond maturity must not exceed the longest curve pillar (" + tmax + "y).");
+
+      var curves = METHODS.map(function (md) { return bootstrap(md.key, inst); });
+
+      var rows = "", base = null;
+      curves.forEach(function (cv, j) {
+        var p = priceBond(cv.zero, face, c, m, n);
+        if (j === 0) base = p;
+        rows += "<tr><td>" + METHODS[j].name + "</td><td>" + fmt(p, 4) + "</td><td>" + fmt(p - base, 4) +
+          "</td><td>" + fmt(ytm(p, face, c, m, n) * 100, 4) + "</td></tr>";
+      });
+      $("yc-bond").innerHTML = rows;
+
+      var pr = "", er = "";
+      inst.forEach(function (x, i) {
+        pr += "<tr><td>" + x.mat + "y</td><td>" + (x.type === "D" ? "Deposit" : "Par bond") + "</td><td>" + fmt(x.rate * 100, 3) + "</td>";
+        var zr = "", dfs = "";
+        curves.forEach(function (cv) {
+          zr += "<td>" + fmt(cv.zs[i] * 100, 4) + "</td>";
+          dfs += "<td>" + fmt(Math.exp(-cv.zs[i] * x.mat), 6) + "</td>";
+        });
+        pr += zr + dfs + "</tr>";
+
+        er += "<tr><td>" + x.mat + "y</td>";
+        curves.forEach(function (cv) {
+          var model;
+          if (x.type === "D") model = (1 / discount(cv.zero, x.mat) - 1) / x.mat;
+          else {
+            var s = 0;
+            for (var k = 1; k <= x.mat; k++) s += discount(cv.zero, k);
+            model = (1 - discount(cv.zero, x.mat)) / s;
+          }
+          er += "<td>" + fmt((model - x.rate) * 1e4, 4) + "</td>";
+        });
+        er += "</tr>";
+      });
+      $("yc-pillars").innerHTML = pr;
+      $("yc-errors").innerHTML = er;
+
+      var N = 300, h = 1e-4, t0 = Math.max(0.02, inst[0].mat / 4);
+      var zs = [], fs = [];
+      curves.forEach(function (cv, j) {
+        var zp = [], fp = [];
+        for (var i = 0; i <= N; i++) {
+          var t = t0 + (tmax - t0) * i / N;
+          zp.push({ x: t, y: cv.zero(t) * 100 });
+          var tl = Math.max(t - h, 1e-6);
+          var fwd = -(Math.log(discount(cv.zero, t + h)) - Math.log(discount(cv.zero, tl))) / (t + h - tl);
+          fp.push({ x: t, y: fwd * 100 });
+        }
+        zs.push({ name: METHODS[j].name, color: METHODS[j].color, pts: zp });
+        fs.push({ name: METHODS[j].name, color: METHODS[j].color, pts: fp });
+      });
+      var marks = curves[1].ts.map(function (t, i) { return { x: t, y: curves[1].zs[i] * 100 }; });
+      drawPlot("plot-zero", zs, marks, "Zero rate (%)");
+      drawPlot("plot-fwd", fs, null, "Instantaneous forward rate (%)");
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  }
+
+  buildRows();
+  $("yc-calc").addEventListener("click", run);
+  $("yc-reset").addEventListener("click", resetInputs);
+  resetInputs();
+})();
+</script>
+</body>
+</html>
