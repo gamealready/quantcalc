@@ -15,7 +15,7 @@
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1337506067911632"
   crossorigin="anonymous"></script>
 <title>Black-Scholes Option Price and Greeks Calculator | European Call and Put Pricer - QuantCalc</title>
-<meta name="description" content="Calculate European call and put prices with the Black-Scholes formula and see delta, gamma, vega, theta and rho from spot, strike, rate and volatility." />
+<meta name="description" content="Calculate European call and put prices with the Black-Scholes formula and see delta, gamma, vega, theta and rho from spot, strike, rate, dividend yield and volatility." />
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
 <link href="style.css" rel="stylesheet" type="text/css" />
 
@@ -67,20 +67,23 @@
 		var T = eval(document.isForm.T.value);
 		var r = eval(document.isForm.r.value);
 		var s = eval(document.isForm.s.value);
+		var q = eval(document.isForm.q.value);
     if(T<0.000001){T=0.000001;}
     if(s<0.000001){s=0.000001;}
     if(S<0.000001){S=0.000001;}
     if(K<0.000001){K=0.000001;}
-		var d1 = (Math.log(S/K) + (r+s*s/2)*T)/(s*Math.sqrt(T));
+		var d1 = (Math.log(S/K) + (r-q+s*s/2)*T)/(s*Math.sqrt(T));
 		var d2 = d1 - s*Math.sqrt(T);
+		var dfq = Math.exp(-q*T);
+		var dfr = Math.exp(-r*T);
 
-		document.isForm.c.value = S*NormalCDF(d1) - K*Math.exp(-r*T)*NormalCDF(d2);
-    document.isForm.p.value = K*Math.exp(-r*T)*NormalCDF(-d2) - S*NormalCDF(-d1);
-    document.isForm.delta_c.value = NormalCDF(d1);     
-    document.isForm.gamma_c.value = NormalPDF(d1)/(S*s*Math.sqrt(T));  
-    document.isForm.vega_c.value = NormalPDF(d1)*(S*Math.sqrt(T));  
-    document.isForm.theta_c.value = -S*NormalPDF(d1)*s/(2*Math.sqrt(T))-r*K*Math.exp(-r*T)*NormalCDF(d2);  
-    document.isForm.rho_c.value = NormalCDF(d2)*(K*T*Math.exp(-r*T));  
+		document.isForm.c.value = S*dfq*NormalCDF(d1) - K*dfr*NormalCDF(d2);
+    document.isForm.p.value = K*dfr*NormalCDF(-d2) - S*dfq*NormalCDF(-d1);
+    document.isForm.delta_c.value = dfq*NormalCDF(d1);
+    document.isForm.gamma_c.value = dfq*NormalPDF(d1)/(S*s*Math.sqrt(T));
+    document.isForm.vega_c.value = S*dfq*NormalPDF(d1)*Math.sqrt(T);
+    document.isForm.theta_c.value = -S*dfq*NormalPDF(d1)*s/(2*Math.sqrt(T)) - r*K*dfr*NormalCDF(d2) + q*S*dfq*NormalCDF(d1);
+    document.isForm.rho_c.value = K*T*dfr*NormalCDF(d2);
 	}
  	function Reset()
         {
@@ -89,6 +92,7 @@
                 document.isForm.T.value="1";
                 document.isForm.r.value="0.1";
                 document.isForm.s.value="0.3";
+                document.isForm.q.value="0";
 
 		            document.isForm.c.value = "";
                 document.isForm.p.value = "";   
@@ -102,23 +106,34 @@
         }
        	function NormalCDF(x)
         {
-		var L;
-        var K;
-        var w;
-		/* absolute error  < 7.5e-8 */   
-	    var a1 = 0.31938153; 
-        var a2 = -0.356563782;
-        var a3 = 1.781477937;
-		var a4 = -1.821255978;
-        var a5 = 1.330274429;
-		L = Math.abs(x);
-		K = 1.0 / (1.0 + 0.2316419 * L);
-		w = 1.0 - 1.0 / Math.sqrt(2 * Math.PI) * Math.exp(-L *L / 2) * (K*(a1 + K *(a2 +K*( a3 +K*(a4+a5*K)))));
-		if (x < 0 )
-		{     
-			  w= 1.0 - w;
-		}   
-		return (w);
+		/* Hart (1968) double-precision algorithm, as in West (2005); error ~1e-15 */
+		var z = Math.abs(x);
+		var c;
+		if (z > 37) {
+			c = 0;
+		} else {
+			var e = Math.exp(-z*z/2);
+			if (z < 7.07106781186547) {
+				var n = 3.52624965998911E-02*z + 0.700383064443688;
+				n = n*z + 6.37396220353165;
+				n = n*z + 33.912866078383;
+				n = n*z + 112.079291497871;
+				n = n*z + 221.213596169931;
+				n = n*z + 220.206867912376;
+				var d = 8.83883476483184E-02*z + 1.75566716318264;
+				d = d*z + 16.064177579207;
+				d = d*z + 86.7807322029461;
+				d = d*z + 296.564248779674;
+				d = d*z + 637.333633378831;
+				d = d*z + 793.826512519948;
+				d = d*z + 440.413735824752;
+				c = e*n/d;
+			} else {
+				var b = z + 1/(z + 2/(z + 3/(z + 4/(z + 0.65))));
+				c = e/(b*2.506628274631);
+			}
+		}
+		return x > 0 ? 1 - c : c;
         }
     function NormalPDF(x)
     {
@@ -137,6 +152,7 @@
 <tr><td>Time to maturity			</td><td><input name="T" value="1"></td><td>Years</td></tr>
 <tr><td>Risk free interest rate (annulized)	</td><td><input name="r" value="0.1"></td><td></td></tr>
 <tr><td>Volatility (annulized)			</td><td><input name="s" value="0.3"></td><td></td></tr>
+<tr><td>Dividend yield (annualized, continuous)	</td><td><input name="q" value="0"></td><td>Enter 0 for no dividends</td></tr>
 
 <tr><td><b>Output:</b></td><td>
 <tr><td>Call value</td><td><input name="c" value="" onFocus="blur();"></td><td></td></tr>
@@ -153,7 +169,7 @@
 </p>
 </form>
 
-<font size=-1>The calculation is based on Black-Sholes model.</font>
+<font size=-1>The calculation uses the Black-Scholes-Merton model with a continuous dividend yield q: c = S e<sup>-qT</sup>N(d1) - K e<sup>-rT</sup>N(d2), p = K e<sup>-rT</sup>N(-d2) - S e<sup>-qT</sup>N(-d1), where d1 = [ln(S/K) + (r - q + &sigma;<sup>2</sup>/2)T]/(&sigma;&radic;T) and d2 = d1 - &sigma;&radic;T (Merton 1973; Hull, <i>Options, Futures, and Other Derivatives</i>, ch. 17). Vega is per unit of volatility, theta per year, and rho per unit of rate.</font>
 
           <p>Tagged: <a href="paper/Black_Scholes_Merton__BSM__option_pricing_model_Review.pdf">Black-Scholes Calculator</a>, <a href="paper/Black_Scholes_Merton__BSM__option_pricing_model_Review.pdf">Vanilla Option</a>
           <p>  <span>&nbsp;&bull;&nbsp;</span> First Version: Mar  9, 2013  <span>&nbsp;&bull;&nbsp;</span>  </p>
